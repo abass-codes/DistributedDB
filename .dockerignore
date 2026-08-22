@@ -1,0 +1,14 @@
+.git
+.github
+.DS_Store
+.env
+.venv
+build
+bin
+data
+node_modules
+web/node_modules
+web/.next
+sdk/java/.gradle
+sdk/java/build
+benchmarks/results
