@@ -2,13 +2,17 @@ cmake_minimum_required(VERSION 3.20)
 
 project(
     distributeddb_storage
-    VERSION 0.1.0
+    VERSION 0.2.0
     LANGUAGES CXX
 )
 
+option(DISTRIBUTEDDB_ENABLE_SANITIZERS "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
+
 add_library(
     distributeddb_storage
+    src/crc32.cpp
     src/storage_engine.cpp
+    src/wal.cpp
 )
 
 target_include_directories(
@@ -29,22 +33,64 @@ target_compile_options(
     -Wall
     -Wextra
     -Wpedantic
+    -Wconversion
+    -Wshadow
 )
+
+if(DISTRIBUTEDDB_ENABLE_SANITIZERS)
+    target_compile_options(
+        distributeddb_storage
+        PUBLIC
+        -fsanitize=address,undefined
+        -fno-omit-frame-pointer
+    )
+
+    target_link_options(
+        distributeddb_storage
+        PUBLIC
+        -fsanitize=address,undefined
+    )
+endif()
 
 enable_testing()
 
-add_executable(
+function(distributeddb_add_test target source)
+    add_executable(${target} ${source})
+
+    target_link_libraries(
+        ${target}
+        PRIVATE
+        distributeddb_storage
+    )
+
+    add_test(
+        NAME ${target}
+        COMMAND ${target}
+    )
+endfunction()
+
+distributeddb_add_test(
+    crc32_test
+    tests/crc32_test.cpp
+)
+
+distributeddb_add_test(
+    wal_test
+    tests/wal_test.cpp
+)
+
+distributeddb_add_test(
     storage_engine_test
     tests/storage_engine_test.cpp
 )
 
-target_link_libraries(
-    storage_engine_test
-    PRIVATE
-    distributeddb_storage
+add_executable(
+    storage_benchmark
+    benchmarks/storage_benchmark.cpp
 )
 
-add_test(
-    NAME storage_engine_test
-    COMMAND storage_engine_test
+target_link_libraries(
+    storage_benchmark
+    PRIVATE
+    distributeddb_storage
 )

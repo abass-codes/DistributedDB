@@ -50,6 +50,20 @@ jobs:
       - name: Test
         run: ctest --test-dir build/storage --output-on-failure
 
+      - name: Configure sanitizers
+        run: >
+          cmake
+          -S storage
+          -B build/storage-sanitized
+          -DCMAKE_BUILD_TYPE=Debug
+          -DDISTRIBUTEDDB_ENABLE_SANITIZERS=ON
+
+      - name: Build sanitizers
+        run: cmake --build build/storage-sanitized --parallel
+
+      - name: Test sanitizers
+        run: ctest --test-dir build/storage-sanitized --output-on-failure
+
   python:
     name: Python
     runs-on: ubuntu-latest

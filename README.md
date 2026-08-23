@@ -16,13 +16,18 @@ wrapping an existing database.
 
 ## Current Status
 
-**Feature 1 — Production Project Foundation**
+**Feature 2 — Storage Engine & Write-Ahead Log**
 
-The repository currently provides the build, test, configuration, health,
-containerization, CI, documentation, and component foundations required for
-subsequent database features.
+The repository now includes the production project foundation plus the
+first persistent database subsystem: a C++ storage engine backed by a
+checksummed binary write-ahead log.
 
-No unimplemented database capability is claimed as complete.
+Feature 2 provides durable PUT and DELETE operations, synchronous WAL
+persistence, sequence numbers, recovery through log replay, truncated-tail
+handling, and corruption detection.
+
+MemTables, SSTables, LSM compaction, replication, and other later capabilities
+are not yet claimed as complete.
 
 ## Repository
 
