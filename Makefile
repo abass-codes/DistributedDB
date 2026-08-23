@@ -1,4 +1,4 @@
-.PHONY: help format test lint build check clean docker-up docker-down
+.PHONY: help format test lint build check clean docker-up docker-down storage-sanitize storage-benchmark
 
 help:
 	@echo "DistributedDB development commands"
@@ -10,6 +10,8 @@ help:
 	@echo "  make docker-up    Start local container environment"
 	@echo "  make docker-down  Stop local container environment"
 	@echo "  make clean        Remove generated build artifacts"
+	@echo "  make storage-sanitize  Run C++ storage tests with sanitizers"
+	@echo "  make storage-benchmark Run the local storage benchmark"
 
 format:
 	gofmt -w cmd internal
@@ -48,3 +50,13 @@ clean:
 	rm -rf python/.pytest_cache python/src/*.egg-info
 	rm -rf sdk/java/build
 	rm -rf web/.next
+
+storage-sanitize:
+	cmake -S storage -B build/storage-sanitized -DCMAKE_BUILD_TYPE=Debug -DDISTRIBUTEDDB_ENABLE_SANITIZERS=ON
+	cmake --build build/storage-sanitized --parallel
+	ctest --test-dir build/storage-sanitized --output-on-failure
+
+storage-benchmark:
+	cmake -S storage -B build/storage -DCMAKE_BUILD_TYPE=Release
+	cmake --build build/storage --parallel
+	./build/storage/storage_benchmark
