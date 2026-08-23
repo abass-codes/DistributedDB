@@ -97,3 +97,24 @@ accumulation, and safely installs replacement tables before deleting
 compacted inputs.
 
 See `docs/architecture/lsm-tree-compaction.md` for the storage design.
+
+## Partitioning
+
+DistributedDB uses deterministic consistent hashing to map keys onto physical
+storage nodes.
+
+The partitioning layer includes:
+
+- stable 64-bit key hashing
+- virtual nodes
+- deterministic ring construction
+- key-to-node routing
+- membership-aware ownership changes
+- rebalance planning
+- distribution regression tests
+- partition-routing benchmarks
+
+See
+`docs/architecture/partitioning-consistent-hashing.md`
+and
+`docs/adr/0006-consistent-hash-partitioning.md`.
