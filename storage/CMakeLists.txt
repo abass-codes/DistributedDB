@@ -16,6 +16,10 @@ add_library(
     src/sstable.cpp
     src/storage_engine.cpp
     src/wal.cpp
+    src/partition_hash.cpp
+    src/consistent_hash_ring.cpp
+    src/rebalance.cpp
+    src/partition_router.cpp
 )
 
 target_include_directories(
@@ -88,6 +92,36 @@ distributeddb_add_test(
 )
 
 distributeddb_add_test(
+    partition_hash_test
+    tests/partition_hash_test.cpp
+)
+
+distributeddb_add_test(
+    consistent_hash_ring_test
+    tests/consistent_hash_ring_test.cpp
+)
+
+distributeddb_add_test(
+    rebalance_test
+    tests/rebalance_test.cpp
+)
+
+distributeddb_add_test(
+    partition_distribution_test
+    tests/partition_distribution_test.cpp
+)
+
+distributeddb_add_test(
+    partition_router_test
+    tests/partition_router_test.cpp
+)
+
+distributeddb_add_test(
+    partition_membership_integration_test
+    tests/partition_membership_integration_test.cpp
+)
+
+distributeddb_add_test(
     memtable_test
     tests/memtable_test.cpp
 )
@@ -141,6 +175,17 @@ add_executable(
 
 target_link_libraries(
     compaction_benchmark
+    PRIVATE
+    distributeddb_storage
+)
+
+add_executable(
+    partitioning_benchmark
+    benchmarks/partitioning_benchmark.cpp
+)
+
+target_link_libraries(
+    partitioning_benchmark
     PRIVATE
     distributeddb_storage
 )
