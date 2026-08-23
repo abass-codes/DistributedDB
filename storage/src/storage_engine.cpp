@@ -6,12 +6,22 @@
 #include <filesystem>
 #include <unordered_map>
 #include <utility>
+#include <unordered_set>
 
 namespace distributeddb {
 
-StorageEngine::StorageEngine(std::filesystem::path data_directory)
+StorageEngine::StorageEngine(
+    std::filesystem::path data_directory,
+    std::size_t memtable_flush_threshold_bytes)
     : data_directory_(std::move(data_directory)),
-      wal_(data_directory_ / "wal" / "active.wal") {}
+      wal_(data_directory_ / "wal" / "active.wal"),
+      memtable_flush_threshold_bytes_(
+          memtable_flush_threshold_bytes) {
+    if (memtable_flush_threshold_bytes_ == 0) {
+        throw storage::StorageError(
+            "memtable flush threshold must be greater than zero");
+    }
+}
 
 void StorageEngine::open() {
     if (initialized_) {
@@ -199,6 +209,126 @@ void StorageEngine::flush_memtable() {
         });
 
     memtable_.clear();
+
+    maybe_compact();
+}
+
+
+storage::CompactionResult StorageEngine::compact() {
+    if (!initialized_) {
+        throw storage::StorageError(
+            "storage engine is not open");
+    }
+
+    storage::CompactionResult result;
+
+    const auto selected =
+        compactor_.select_tables(sstables_);
+
+    if (selected.empty()) {
+        return result;
+    }
+
+    result.input_tables = selected.size();
+
+    for (const auto index : selected) {
+        result.input_entries += static_cast<std::size_t>(
+            sstables_[index].metadata().entry_count);
+    }
+
+    auto merged =
+        compactor_.merge_entries(sstables_, selected);
+
+    result.output_entries = merged.size();
+    result.stale_entries_removed =
+        result.input_entries >= result.output_entries
+            ? result.input_entries - result.output_entries
+            : 0;
+
+    const auto generation = next_generation_++;
+
+    const auto directory =
+        data_directory_ / "sstables";
+
+    std::filesystem::create_directories(directory);
+
+    // SSTable::create writes the complete immutable table before
+    // returning. Existing input tables remain untouched until the
+    // replacement has been successfully created and reopened.
+    auto replacement =
+        storage::SSTable::create(
+            directory,
+            generation,
+            merged);
+
+    std::unordered_set<std::size_t> selected_set(
+        selected.begin(),
+        selected.end());
+
+    std::vector<std::filesystem::path> obsolete_paths;
+    obsolete_paths.reserve(selected.size());
+
+    for (const auto index : selected) {
+        obsolete_paths.push_back(
+            sstables_[index].metadata().path);
+    }
+
+    std::vector<storage::SSTable> retained;
+    retained.reserve(
+        sstables_.size() - selected.size() + 1);
+
+    for (std::size_t index = 0;
+         index < sstables_.size();
+         ++index) {
+        if (!selected_set.contains(index)) {
+            retained.push_back(
+                std::move(sstables_[index]));
+        }
+    }
+
+    retained.push_back(std::move(replacement));
+
+    std::sort(
+        retained.begin(),
+        retained.end(),
+        [](const auto& left, const auto& right) {
+            return left.metadata().generation <
+                   right.metadata().generation;
+        });
+
+    sstables_ = std::move(retained);
+
+    // Only remove inputs after the replacement table is fully
+    // installed in the in-process table set.
+    for (const auto& path : obsolete_paths) {
+        std::error_code error;
+        std::filesystem::remove(path, error);
+
+        if (error) {
+            throw storage::StorageError(
+                "failed to remove compacted SSTable: " +
+                path.string() + ": " + error.message());
+        }
+    }
+
+    result.performed = true;
+    result.output_generation = generation;
+
+    return result;
+}
+
+std::size_t StorageEngine::sstable_count() const noexcept {
+    return sstables_.size();
+}
+
+void StorageEngine::maybe_compact() {
+    while (compactor_.should_compact(sstables_)) {
+        const auto result = compact();
+
+        if (!result.performed) {
+            break;
+        }
+    }
 }
 
 void StorageEngine::load_sstables() {

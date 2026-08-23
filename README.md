@@ -88,3 +88,12 @@ DistributedDB's local storage layer now includes:
 - storage benchmarks
 
 The storage architecture is documented under `docs/architecture/`.
+
+## LSM-Tree Compaction
+
+DistributedDB now includes deterministic SSTable compaction that merges
+obsolete key versions, preserves deletion tombstones, bounds SSTable
+accumulation, and safely installs replacement tables before deleting
+compacted inputs.
+
+See `docs/architecture/lsm-tree-compaction.md` for the storage design.
