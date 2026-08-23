@@ -11,6 +11,7 @@ option(DISTRIBUTEDDB_ENABLE_SANITIZERS "Enable AddressSanitizer and UndefinedBeh
 add_library(
     distributeddb_storage
     src/crc32.cpp
+    src/compaction.cpp
     src/memtable.cpp
     src/sstable.cpp
     src/storage_engine.cpp
@@ -101,6 +102,16 @@ distributeddb_add_test(
     tests/memtable_sstable_integration_test.cpp
 )
 
+distributeddb_add_test(
+    compaction_test
+    tests/compaction_test.cpp
+)
+
+distributeddb_add_test(
+    compaction_integration_test
+    tests/compaction_integration_test.cpp
+)
+
 add_executable(
     storage_benchmark
     benchmarks/storage_benchmark.cpp
@@ -120,4 +131,16 @@ add_executable(
 target_link_libraries(
     sstable_benchmark
     PRIVATE distributeddb_storage
+)
+
+
+add_executable(
+    compaction_benchmark
+    benchmarks/compaction_benchmark.cpp
+)
+
+target_link_libraries(
+    compaction_benchmark
+    PRIVATE
+    distributeddb_storage
 )
