@@ -19,6 +19,10 @@ add_library(
     src/partition_hash.cpp
     src/consistent_hash_ring.cpp
     src/rebalance.cpp
+    src/replication_error.cpp
+    src/replica_set.cpp
+    src/replica.cpp
+    src/replication_coordinator.cpp
     src/partition_router.cpp
 )
 
@@ -146,6 +150,38 @@ distributeddb_add_test(
     tests/compaction_integration_test.cpp
 )
 
+
+distributeddb_add_test(
+    replication_consistency_test
+    tests/replication_consistency_test.cpp
+)
+
+distributeddb_add_test(
+    replica_set_test
+    tests/replica_set_test.cpp
+)
+
+distributeddb_add_test(
+    replication_coordinator_test
+    tests/replication_coordinator_test.cpp
+)
+
+distributeddb_add_test(
+    quorum_failure_test
+    tests/quorum_failure_test.cpp
+)
+
+distributeddb_add_test(
+    read_repair_test
+    tests/read_repair_test.cpp
+)
+
+
+distributeddb_add_test(
+    replication_integration_test
+    tests/replication_integration_test.cpp
+)
+
 add_executable(
     storage_benchmark
     benchmarks/storage_benchmark.cpp
@@ -186,6 +222,18 @@ add_executable(
 
 target_link_libraries(
     partitioning_benchmark
+    PRIVATE
+    distributeddb_storage
+)
+
+
+add_executable(
+    replication_benchmark
+    benchmarks/replication_benchmark.cpp
+)
+
+target_link_libraries(
+    replication_benchmark
     PRIVATE
     distributeddb_storage
 )

@@ -3,6 +3,7 @@
 #include <stdexcept>
 #include <string>
 #include <utility>
+#include <set>
 
 namespace distributeddb::partitioning {
 
@@ -86,6 +87,49 @@ std::optional<Node> ConsistentHashRing::locate(
     std::string_view key) const {
 
     return locate_hash(stable_hash(key));
+}
+
+std::vector<Node> ConsistentHashRing::owners_for(
+    std::string_view key,
+    std::size_t count) const {
+    if (count == 0 || ring_.empty()) {
+        return {};
+    }
+
+    const HashValue hash = stable_hash(key);
+
+    auto it = ring_.lower_bound(hash);
+
+    if (it == ring_.end()) {
+        it = ring_.begin();
+    }
+
+    std::vector<Node> owners;
+    owners.reserve(std::min(count, nodes_.size()));
+
+    std::set<std::string> seen_nodes;
+
+    const auto start = it;
+
+    do {
+        const auto& node = it->second;
+
+        if (seen_nodes.insert(node.id).second) {
+            owners.push_back(node);
+
+            if (owners.size() == count) {
+                break;
+            }
+        }
+
+        ++it;
+
+        if (it == ring_.end()) {
+            it = ring_.begin();
+        }
+    } while (it != start);
+
+    return owners;
 }
 
 std::optional<Node> ConsistentHashRing::locate_hash(
