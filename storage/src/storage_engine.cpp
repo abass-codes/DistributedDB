@@ -3,6 +3,8 @@
 #include "distributeddb/storage/error.hpp"
 
 #include <algorithm>
+#include <filesystem>
+#include <unordered_map>
 #include <utility>
 
 namespace distributeddb {
@@ -22,6 +24,7 @@ void StorageEngine::open() {
 
     std::filesystem::create_directories(data_directory_);
 
+    load_sstables();
     recover();
     wal_.open();
 
@@ -33,11 +36,18 @@ void StorageEngine::close() {
         return;
     }
 
+    if (!memtable_.empty()) {
+        flush_memtable();
+    }
+
     wal_.close();
     initialized_ = false;
 }
 
-void StorageEngine::put(const std::string& key, const std::string& value) {
+void StorageEngine::put(
+    const std::string& key,
+    const std::string& value) {
+
     if (!initialized_) {
         throw storage::StorageError("storage engine is not open");
     }
@@ -58,22 +68,37 @@ void StorageEngine::put(const std::string& key, const std::string& value) {
     wal_.append(record);
     wal_.sync();
 
-    entries_[key] = value;
+    memtable_.put(key, value, next_sequence);
     sequence_ = next_sequence;
+
+    if (memtable_.approximate_memory_usage() >=
+        memtable_flush_threshold_bytes_) {
+        flush_memtable();
+    }
 }
 
-std::optional<std::string> StorageEngine::get(const std::string& key) const {
+std::optional<std::string> StorageEngine::get(
+    const std::string& key) const {
+
     if (!initialized_) {
         throw storage::StorageError("storage engine is not open");
     }
 
-    const auto it = entries_.find(key);
+    if (const auto entry = memtable_.get(key); entry.has_value()) {
+        if (entry->tombstone) {
+            return std::nullopt;
+        }
 
-    if (it == entries_.end()) {
+        return entry->value;
+    }
+
+    const auto entry = lookup_sstables(key);
+
+    if (!entry.has_value() || entry->tombstone) {
         return std::nullopt;
     }
 
-    return it->second;
+    return entry->value;
 }
 
 bool StorageEngine::erase(const std::string& key) {
@@ -85,9 +110,7 @@ bool StorageEngine::erase(const std::string& key) {
         throw storage::StorageError("key cannot be empty");
     }
 
-    const auto existing = entries_.find(key);
-
-    if (existing == entries_.end()) {
+    if (!get(key).has_value()) {
         return false;
     }
 
@@ -103,8 +126,13 @@ bool StorageEngine::erase(const std::string& key) {
     wal_.append(record);
     wal_.sync();
 
-    entries_.erase(existing);
+    memtable_.erase(key, next_sequence);
     sequence_ = next_sequence;
+
+    if (memtable_.approximate_memory_usage() >=
+        memtable_flush_threshold_bytes_) {
+        flush_memtable();
+    }
 
     return true;
 }
@@ -113,7 +141,8 @@ bool StorageEngine::initialized() const noexcept {
     return initialized_;
 }
 
-const std::filesystem::path& StorageEngine::data_directory() const noexcept {
+const std::filesystem::path&
+StorageEngine::data_directory() const noexcept {
     return data_directory_;
 }
 
@@ -122,28 +151,153 @@ storage::SequenceNumber StorageEngine::sequence() const noexcept {
 }
 
 std::size_t StorageEngine::size() const noexcept {
-    return entries_.size();
+    std::unordered_map<std::string, bool> live_keys;
+
+    for (const auto& table : sstables_) {
+        for (const auto& entry : table.entries()) {
+            live_keys[entry.key] = !entry.tombstone;
+        }
+    }
+
+    for (const auto& entry : memtable_.entries()) {
+        live_keys[entry.key] = !entry.tombstone;
+    }
+
+    return static_cast<std::size_t>(
+        std::count_if(
+            live_keys.begin(),
+            live_keys.end(),
+            [](const auto& item) {
+                return item.second;
+            }));
+}
+
+void StorageEngine::flush_memtable() {
+    if (memtable_.empty()) {
+        return;
+    }
+
+    const auto sstable_directory = data_directory_ / "sstables";
+
+    std::filesystem::create_directories(sstable_directory);
+
+    auto table = storage::SSTable::create(
+        sstable_directory,
+        next_generation_,
+        memtable_.entries());
+
+    ++next_generation_;
+
+    sstables_.push_back(std::move(table));
+
+    std::sort(
+        sstables_.begin(),
+        sstables_.end(),
+        [](const storage::SSTable& lhs, const storage::SSTable& rhs) {
+            return lhs.metadata().generation <
+                   rhs.metadata().generation;
+        });
+
+    memtable_.clear();
+}
+
+void StorageEngine::load_sstables() {
+    sstables_.clear();
+    next_generation_ = 1;
+
+    const auto sstable_directory = data_directory_ / "sstables";
+
+    if (!std::filesystem::exists(sstable_directory)) {
+        return;
+    }
+
+    const auto paths =
+        storage::discover_sstables(sstable_directory);
+
+    for (const auto& path : paths) {
+        auto table = storage::SSTable::open(path);
+
+        next_generation_ = std::max(
+            next_generation_,
+            table.metadata().generation + 1);
+
+        sstables_.push_back(std::move(table));
+    }
+
+    std::sort(
+        sstables_.begin(),
+        sstables_.end(),
+        [](const storage::SSTable& lhs, const storage::SSTable& rhs) {
+            return lhs.metadata().generation <
+                   rhs.metadata().generation;
+        });
+}
+
+std::optional<storage::MemTableEntry>
+StorageEngine::lookup_sstables(std::string_view key) const {
+    for (auto it = sstables_.rbegin();
+         it != sstables_.rend();
+         ++it) {
+
+        const auto& metadata = it->metadata();
+
+        if (!metadata.smallest_key.empty() &&
+            key < metadata.smallest_key) {
+            continue;
+        }
+
+        if (!metadata.largest_key.empty() &&
+            key > metadata.largest_key) {
+            continue;
+        }
+
+        if (const auto entry = it->get(key); entry.has_value()) {
+            return entry;
+        }
+    }
+
+    return std::nullopt;
 }
 
 void StorageEngine::recover() {
-    entries_.clear();
+    memtable_.clear();
     sequence_ = 0;
+
+    for (const auto& table : sstables_) {
+        sequence_ = std::max(
+            sequence_,
+            static_cast<storage::SequenceNumber>(
+                table.metadata().max_sequence));
+    }
 
     const auto records = wal_.replay();
 
+    storage::SequenceNumber previous_wal_sequence = 0;
+
     for (const auto& record : records) {
-        if (record.sequence <= sequence_) {
+        if (record.sequence <= previous_wal_sequence) {
             throw storage::WalCorruptionError(
                 "WAL sequence numbers are not strictly increasing");
         }
 
+        previous_wal_sequence = record.sequence;
+
+        if (record.sequence <= sequence_) {
+            continue;
+        }
+
         switch (record.operation) {
             case storage::Operation::Put:
-                entries_[record.key] = record.value;
+                memtable_.put(
+                    record.key,
+                    record.value,
+                    record.sequence);
                 break;
 
             case storage::Operation::Delete:
-                entries_.erase(record.key);
+                memtable_.erase(
+                    record.key,
+                    record.sequence);
                 break;
         }
 

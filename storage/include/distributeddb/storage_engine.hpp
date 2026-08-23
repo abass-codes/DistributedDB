@@ -2,11 +2,15 @@
 
 #include "distributeddb/storage/types.hpp"
 #include "distributeddb/storage/wal.hpp"
+#include "distributeddb/storage/memtable.hpp"
+#include "distributeddb/storage/sstable.hpp"
 
 #include <filesystem>
 #include <optional>
 #include <string>
-#include <unordered_map>
+#include <cstdint>
+#include <string_view>
+#include <vector>
 
 namespace distributeddb {
 
@@ -27,11 +31,19 @@ public:
     [[nodiscard]] std::size_t size() const noexcept;
 
 private:
+    void flush_memtable();
+    void load_sstables();
+    [[nodiscard]] std::optional<storage::MemTableEntry>
+    lookup_sstables(std::string_view key) const;
+
     void recover();
 
     std::filesystem::path data_directory_;
     storage::WriteAheadLog wal_;
-    std::unordered_map<std::string, std::string> entries_;
+    storage::MemTable memtable_;
+    std::vector<storage::SSTable> sstables_;
+    std::uint64_t next_generation_{1};
+    std::size_t memtable_flush_threshold_bytes_{4U * 1024U * 1024U};
     storage::SequenceNumber sequence_{0};
     bool initialized_{false};
 };

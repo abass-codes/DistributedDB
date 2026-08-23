@@ -71,3 +71,20 @@ Actual production deployment is introduced in Feature 15.
 ## License
 
 MIT
+
+## Storage Architecture
+
+DistributedDB's local storage layer now includes:
+
+- append-only write-ahead logging
+- CRC32 integrity validation
+- crash recovery
+- sorted MemTables
+- tombstone-based deletes
+- immutable SSTables
+- sparse SSTable indexing
+- atomic SSTable publication
+- corruption detection
+- storage benchmarks
+
+The storage architecture is documented under `docs/architecture/`.
