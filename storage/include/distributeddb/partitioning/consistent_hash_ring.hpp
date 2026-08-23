@@ -28,6 +28,10 @@ public:
     [[nodiscard]] std::optional<Node> locate(
         std::string_view key) const;
 
+    [[nodiscard]] std::vector<Node> owners_for(
+        std::string_view key,
+        std::size_t count) const;
+
     [[nodiscard]] std::optional<Node> locate_hash(
         HashValue hash) const;
 

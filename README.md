@@ -118,3 +118,25 @@ See
 `docs/architecture/partitioning-consistent-hashing.md`
 and
 `docs/adr/0006-consistent-hash-partitioning.md`.
+
+### Replication and Quorum Consistency
+
+DistributedDB supports replicated partition ownership and configurable
+consistency levels.
+
+Feature 6 includes:
+
+- deterministic replica placement over the consistent hash ring
+- configurable replication factors
+- ONE, QUORUM, and ALL consistency levels
+- replicated writes and tombstone deletes
+- sequence-based replica reconciliation
+- quorum reads
+- synchronous read repair
+- replica failure handling
+- explicit consistency-unavailable errors
+- replication failure and integration tests
+- replication performance benchmarking
+
+See `docs/architecture/replication-quorum.md` and
+`docs/adr/0007-quorum-replication.md`.
